@@ -5,7 +5,7 @@
 // a blank baseUrl or apiKey there means "same as the gateway".
 // `pricing` is what this provider charges per model (prices.mjs): every provider has its own sheet.
 // Until something is saved, a single profile is built from environment variables (demo mode by default).
-// API keys never leave the server: the UI only ever receives a masked preview.
+// Settings responses mask API keys. An administrator can request one full key explicitly.
 
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';

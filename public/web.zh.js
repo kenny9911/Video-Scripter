@@ -9,8 +9,8 @@ addTranslations({
   'Settings sections': '设置分区',
   'LLM gateways': '模型网关',
   'Web search': '联网搜索',
-  'With a web service set up, the links in a brief, in its documents and in a chat prompt are read before anything is written, and a topic or a question can be searched for. One service is enough. Keys are stored on the server and are never sent back to the browser.':
-    '配置联网服务后，需求、素材文档和对话提示里的链接会在动笔之前先被读取，还可以就主题或问题联网搜索。配置一个服务即可。密钥保存在服务器上，不会再发回浏览器。',
+  'With a web service set up, the links in a brief, in its documents and in a chat prompt are read before anything is written, and a topic or a question can be searched for. One service is enough.':
+    '配置联网服务后，需求、素材文档和对话提示里的链接会在动笔之前先被读取，还可以就主题或问题联网搜索。配置一个服务即可。',
   'Tavily API key': 'Tavily API 密钥',
   'Tavily MCP link': 'Tavily MCP 链接',
   'Firecrawl API key': 'Firecrawl API 密钥',

@@ -44,7 +44,7 @@ function setShown(input, show) {
  * Safe to call again after adding fields; a field is only enhanced once.
  */
 export function enhancePasswords(root = document) {
-  for (const input of root.querySelectorAll('input[type="password"]:not([data-reveal])')) {
+  for (const input of root.querySelectorAll('input[type="password"]:not([data-reveal], [data-secret])')) {
     input.dataset.reveal = '';
     const wrap = document.createElement('span');
     wrap.className = 'pw-wrap';
@@ -56,6 +56,100 @@ export function enhancePasswords(root = document) {
     wrap.append(input, btn);
     setShown(input, false);
   }
+}
+
+/** Keep a saved credential out of the editable field, so viewing it cannot change a draft or save it to another gateway. */
+export function wireSecretActions(input, { label, hasSaved, getSaved, onError }) {
+  input.dataset.secret = '';
+  const wrap = document.createElement('span');
+  wrap.className = 'secret-field';
+  const row = document.createElement('span');
+  row.className = 'secret-row';
+  const preview = document.createElement('code');
+  preview.className = 'secret-preview';
+  const notice = document.createElement('span');
+  notice.className = 'hint';
+  notice.setAttribute('role', 'status');
+  const button = (name, title) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'icon-btn';
+    btn.append(icon(name, 18));
+    btn.title = title;
+    btn.setAttribute('aria-label', title);
+    return btn;
+  };
+  const show = button('eye', t('Show {label}', { label }));
+  const copy = button('copy', t('Copy {label}', { label }));
+  input.replaceWith(wrap);
+  row.append(input, show, copy);
+  wrap.append(row, preview, notice);
+
+  let version = 0;
+  const visible = () => input.type === 'text' || !preview.hidden;
+  function refresh() {
+    show.disabled = copy.disabled = !input.value && !hasSaved();
+    show.title = t(visible() ? 'Hide {label}' : 'Show {label}', { label });
+    show.setAttribute('aria-label', show.title);
+    show.setAttribute('aria-pressed', String(visible()));
+    show.replaceChildren(icon(visible() ? 'eyeOff' : 'eye', 18));
+  }
+  function reset() {
+    version++;
+    input.type = 'password';
+    preview.hidden = true;
+    preview.textContent = notice.textContent = '';
+    refresh();
+  }
+  input.addEventListener('input', () => {
+    if (!preview.hidden || !input.value) return reset();
+    version++;
+    notice.textContent = '';
+    refresh();
+  });
+
+  async function act(copying) {
+    if (!copying && visible()) return reset();
+    const request = ++version;
+    show.disabled = copy.disabled = true;
+    notice.textContent = '';
+    const current = input.value || preview.textContent;
+    const read = async () => {
+      const value = current || await getSaved();
+      if (request !== version) throw new DOMException('Canceled', 'AbortError');
+      if (!value) throw new Error(t('No saved value for {label}.', { label }));
+      return value;
+    };
+    try {
+      if (copying) {
+        if (!navigator.clipboard) throw new Error(t('Copy failed: select the text and copy manually'));
+        // Start the clipboard write during the click even when the saved value still needs fetching.
+        if (!current && typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
+          const text = read().then((value) => new Blob([value], { type: 'text/plain' }));
+          await Promise.all([text, navigator.clipboard.write([new ClipboardItem({ 'text/plain': text })])]);
+        } else {
+          await navigator.clipboard.writeText(current || await read());
+        }
+        if (request === version) notice.textContent = t('Copied');
+      } else if (input.value) {
+        input.type = 'text';
+      } else {
+        const value = await read();
+        if (request === version) {
+          preview.textContent = value;
+          preview.hidden = false;
+        }
+      }
+    } catch (err) {
+      if (request === version) onError(err.name === 'NotAllowedError' ? new Error(t('Copy failed: select the text and copy manually')) : err);
+    } finally {
+      if (request === version) refresh();
+    }
+  }
+  show.addEventListener('click', () => act(false));
+  copy.addEventListener('click', () => act(true));
+  reset();
+  return reset;
 }
 
 /** Show a revealed field's content (used after generating a password, so it can be copied). */

@@ -49,6 +49,7 @@ import { chatRoutes } from './src/chat/routes.mjs';
 import { isChatFile, chatFileOwner, deleteUserChats } from './src/chat/store.mjs';
 import { deleteUserSkills } from './src/chat/skills.mjs';
 import { webRoutes, briefWeb } from './src/web/routes.mjs';
+import { loadWeb, WEB_SECRET_FIELDS } from './src/web/config.mjs';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
 const PORT = Number(process.env.PORT) || 3789;
@@ -499,6 +500,23 @@ const routes = {
   // The saved gateways. Administrators see them all, with addresses and masked keys; everyone else only the name and model in use.
   'GET /api/gateway/config': route('user', async (req, res, user) => {
     json(res, 200, storeView(await loadStore(), user));
+  }),
+
+  // Reveal one explicitly selected credential. A blank media key stays blank even if requests inherit a gateway key.
+  'POST /api/settings/reveal-key': route('admin', async (req, res) => {
+    const site = req.headers['sec-fetch-site'];
+    if (site && site !== 'same-origin') return json(res, 403, { error: 'Cross-origin request refused' });
+    const { field, id } = (await readJson(req)) ?? {};
+    if (WEB_SECRET_FIELDS.includes(field)) {
+      if (id !== undefined) return json(res, 400, { error: 'Web settings do not use a gateway ID' });
+      return json(res, 200, { value: (await loadWeb())[field] });
+    }
+    if (!['apiKey', 'imageKey', 'videoKey'].includes(field)) return json(res, 400, { error: 'Unknown key field' });
+    if (typeof id !== 'string' || !id) return json(res, 400, { error: 'Choose a saved gateway' });
+    const profile = (await loadStore()).profiles.find((p) => p.id === id);
+    if (!profile) return json(res, 404, { error: 'That gateway no longer exists' });
+    const scope = { apiKey: profile, imageKey: profile.image, videoKey: profile.video }[field];
+    json(res, 200, { value: scope.apiKey || '' });
   }),
 
   // Create a gateway (no id) or update one (id). `activate: true` also puts it in use for everyone.

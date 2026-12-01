@@ -407,7 +407,7 @@
         <button class="seg-btn" type="button" role="tab" data-tab="web" aria-selected="false">Web search</button>
       </div>
       <div id="webSettings"></div>
-      <p class="hint">Save a gateway for each provider or account, then choose which one writes everyone’s scripts. Keys are stored on this machine in <code>data/gateway.json</code> and are never sent back to the browser.</p>
+      <p class="hint">Save a gateway for each provider or account, then choose which one writes everyone’s scripts. Use the eye to view a key or the copy button to copy it.</p>
 
       <div class="gw-layout">
         <aside class="gw-side">
@@ -431,10 +431,10 @@
             <span>BASE_URL_API</span>
             <input id="baseUrl" type="url" placeholder="https://api.example.com/v1" spellcheck="false">
           </label>
-          <label class="field">
-            <span>API_KEY</span>
-            <input id="apiKey" type="password" placeholder="" spellcheck="false" autocomplete="new-password">
-          </label>
+          <div class="field">
+            <label for="apiKey">API_KEY</label>
+            <input id="apiKey" type="password" data-secret spellcheck="false" autocomplete="new-password">
+          </div>
           <p id="keyHint" class="hint"></p>
           <div class="field">
             <span>Default model</span>
@@ -522,10 +522,10 @@
                 <span id="imageListNote" class="hint"></span>
               </div>
               <div id="imageModelList" class="model-list" hidden></div>
-              <label class="field">
-                <span>API_KEY <em>optional</em></span>
-                <input id="imageKey" type="password" spellcheck="false" autocomplete="new-password">
-              </label>
+              <div class="field">
+                <label for="imageKey">API_KEY <em>optional</em></label>
+                <input id="imageKey" type="password" data-secret spellcheck="false" autocomplete="new-password">
+              </div>
             </fieldset>
             <fieldset class="media-group">
               <legend>Videos</legend>
@@ -549,10 +549,10 @@
                 <span id="videoListNote" class="hint"></span>
               </div>
               <div id="videoModelList" class="model-list" hidden></div>
-              <label class="field">
-                <span>API_KEY <em>optional</em></span>
-                <input id="videoKey" type="password" spellcheck="false" autocomplete="new-password">
-              </label>
+              <div class="field">
+                <label for="videoKey">API_KEY <em>optional</em></label>
+                <input id="videoKey" type="password" data-secret spellcheck="false" autocomplete="new-password">
+              </div>
             </fieldset>
           </details>
 

@@ -329,6 +329,13 @@ const ZH = {
 
   // Admin page, profile, passwords
   'Show password': '显示密码',
+  'Show {label}': '显示{label}',
+  'Hide {label}': '隐藏{label}',
+  'Copy {label}': '复制{label}',
+  'No saved value for {label}.': '尚未保存{label}。',
+  'Gateway API key': '网关 API 密钥',
+  'Image API key': '图像 API 密钥',
+  'Video API key': '视频 API 密钥',
   'Hide password': '隐藏密码',
   Administration: '管理后台',
   'Back to the app': '返回应用',
@@ -723,8 +730,7 @@ const ZH = {
 
   // Gateway settings
   'LLM gateways': '模型网关',
-  'Save a gateway for each provider or account, then choose which one writes everyone’s scripts. Keys are stored on this machine in': '为每个服务商或账号保存一个网关，再选择所有人用哪一个来写脚本。密钥保存在本机的',
-  'and are never sent back to the browser.': '中，绝不会回传到浏览器。',
+  'Save a gateway for each provider or account, then choose which one writes everyone’s scripts. Use the eye to view a key or the copy button to copy it.': '为每个服务商或账号保存一个网关，再选择所有人用哪一个来写脚本。点击眼睛图标可查看密钥，点击复制按钮可复制密钥。',
   '+ New gateway': '+ 新建网关',
   'New gateway': '新建网关',
   'Edit “{name}”': '编辑「{name}」',
