@@ -7,7 +7,7 @@ import './web.zh.js';
 import { t } from './i18n.js';
 import { icon } from './icons.js';
 import { el, call, fmt, statusLine } from './account.js';
-import { enhancePasswords } from './shell.js';
+import { wireSecretActions } from './shell.js';
 
 // ---------- What the web can do here ----------
 
@@ -102,7 +102,11 @@ const SERVICES = { tavily: 'Tavily', firecrawl: 'Firecrawl' };
  * Returns { show(tab) }.
  */
 export function wireWebSettings({ dialog, tabs, panel }) {
-  let saved = null; // the settings as the server last gave them
+  let savedKeys = {};
+  let loadVersion = 0;
+  let dialogSession = 0;
+  const editedPreferences = new Set();
+  const resetKeys = {};
   const status = statusLine();
   const key = (placeholder) => el('input', { type: 'password', autocomplete: 'new-password', spellcheck: 'false', placeholder });
   const inputs = { tavilyKey: key('tvly-…'), tavilyMcp: key('https://mcp.tavily.com/mcp/?tavilyApiKey=…'), firecrawlKey: key('fc-…') };
@@ -117,42 +121,61 @@ export function wireWebSettings({ dialog, tabs, panel }) {
   const tryOut = el('div', { class: 'test-reply', hidden: true });
   const save = el('button', { class: 'btn primary', type: 'button' }, t('Save web settings'));
 
-  const payload = () => ({ ...Object.fromEntries(Object.entries(inputs).map(([k, input]) => [k, input.value.trim()])), search: prefer.search.value, read: prefer.read.value });
+  for (const [name, select] of Object.entries(prefer)) select.addEventListener('change', () => editedPreferences.add(name));
+  const payload = () => ({
+    ...Object.fromEntries(Object.entries(inputs).map(([k, input]) => [k, input.value.trim()])),
+    ...Object.fromEntries([...editedPreferences].map((name) => [name, prefer[name].value])),
+  });
 
   function fill(config) {
-    saved = config;
-    const has = { tavilyKey: config.tavily.hasKey, tavilyMcp: config.tavily.hasMcp, firecrawlKey: config.firecrawl.hasKey };
+    savedKeys = { tavilyKey: config.tavily.hasKey, tavilyMcp: config.tavily.hasMcp, firecrawlKey: config.firecrawl.hasKey };
     const shown = { tavilyKey: config.tavily.keyPreview, tavilyMcp: config.tavily.mcpPreview, firecrawlKey: config.firecrawl.keyPreview };
     for (const [k, input] of Object.entries(inputs)) {
-      input.value = '';
-      if (has[k]) input.placeholder = t('Saved: {key}', { key: shown[k] });
+      if (savedKeys[k]) input.placeholder = t('Saved: {key}', { key: shown[k] });
       else input.placeholder = k === 'tavilyKey' ? 'tvly-…' : k === 'firecrawlKey' ? 'fc-…' : 'https://mcp.tavily.com/mcp/?tavilyApiKey=…';
-      removers[k].hidden = !has[k];
+      removers[k].hidden = !savedKeys[k];
+      resetKeys[k]();
     }
     for (const id of Object.keys(SERVICES)) {
       badges[id].textContent = t(config[id].ready ? 'Ready' : 'Not set up');
       badges[id].className = `badge ${config[id].ready ? 'accent' : ''}`;
     }
-    prefer.search.value = config.prefer.search;
-    prefer.read.value = config.prefer.read;
+    for (const [name, select] of Object.entries(prefer)) {
+      if (!editedPreferences.has(name)) select.value = config.prefer[name];
+    }
   }
 
   async function put(body, done) {
+    if (save.disabled) return;
+    const session = dialogSession;
+    loadVersion++;
     save.disabled = true;
     try {
       const next = await call('/api/web/config', { method: 'PUT', body });
+      loadVersion++;
+      if (session === dialogSession) {
+        for (const [k, input] of Object.entries(inputs)) {
+          if (input.value.trim() === body[k]) input.value = '';
+        }
+        for (const name of editedPreferences) {
+          if (prefer[name].value === body[name]) editedPreferences.delete(name);
+        }
+        status.ok(done);
+      }
       fill(next);
       changed(next);
-      status.ok(done);
     } catch (err) {
-      status.bad(err.message);
+      if (session === dialogSession) status.bad(err.message);
     }
     save.disabled = false;
   }
 
   const remover = (k, what) =>
     (removers[k] = el('button', { class: 'btn', type: 'button', hidden: true, onclick: () => confirm(t('Remove the saved {what}?', { what: t(what) })) && put({ clear: [k] }, t('Removed.')) }, t('Remove')));
-  const secret = (label, k, hint) => el('div', { class: 'field' }, el('span', {}, t(label)), el('div', { class: 'inline' }, inputs[k], remover(k, label)), hint && el('p', { class: 'hint' }, hint));
+  function secret(label, k, hint) {
+    inputs[k].setAttribute('aria-label', t(label));
+    return el('div', { class: 'field' }, el('span', {}, t(label)), el('div', { class: 'inline' }, inputs[k], remover(k, label)), hint && el('p', { class: 'hint' }, hint));
+  }
 
   async function runTest() {
     tryButton.disabled = true;
@@ -182,7 +205,7 @@ export function wireWebSettings({ dialog, tabs, panel }) {
   }
 
   panel.replaceChildren(
-    el('p', { class: 'hint' }, t('With a web service set up, the links in a brief, in its documents and in a chat prompt are read before anything is written, and a topic or a question can be searched for. One service is enough. Keys are stored on the server and are never sent back to the browser.')),
+    el('p', { class: 'hint' }, t('With a web service set up, the links in a brief, in its documents and in a chat prompt are read before anything is written, and a topic or a question can be searched for. One service is enough.')),
     el(
       'fieldset',
       { class: 'media-group' },
@@ -210,7 +233,14 @@ export function wireWebSettings({ dialog, tabs, panel }) {
     status.node,
     el('div', { class: 'actions' }, save),
   );
-  enhancePasswords(panel);
+  for (const [field, input] of Object.entries(inputs)) {
+    resetKeys[field] = wireSecretActions(input, {
+      label: input.getAttribute('aria-label'),
+      hasSaved: () => Boolean(savedKeys[field]),
+      getSaved: async () => (await call('/api/settings/reveal-key', { method: 'POST', body: { field } })).value,
+      onError: (err) => status.bad(err.message),
+    });
+  }
 
   save.addEventListener('click', () => put(payload(), t('Saved.')));
   tryButton.addEventListener('click', runTest);
@@ -223,18 +253,29 @@ export function wireWebSettings({ dialog, tabs, panel }) {
   });
 
   async function show(tab) {
+    if (dialog.dataset.tab === tab) return;
+    const version = ++loadVersion;
+    for (const reset of Object.values(resetKeys)) reset();
     const web = tab === 'web';
     dialog.dataset.tab = web ? 'web' : 'gateways';
     for (const b of tabs.querySelectorAll('.seg-btn')) b.setAttribute('aria-selected', String((b.dataset.tab === 'web') === web));
     if (!web) return;
     status.clear();
     try {
-      fill(await webAbility(true));
+      const config = await call('/api/web/config');
+      if (version !== loadVersion) return;
+      fill(config);
+      changed(config);
     } catch (err) {
-      status.bad(err.message);
+      if (version === loadVersion) status.bad(err.message);
     }
   }
   for (const b of tabs.querySelectorAll('.seg-btn')) b.addEventListener('click', () => show(b.dataset.tab));
-  dialog.addEventListener('close', () => show('gateways'));
+  dialog.addEventListener('close', () => {
+    dialogSession++;
+    for (const input of Object.values(inputs)) input.value = '';
+    editedPreferences.clear();
+    show('gateways');
+  });
   return { show };
 }

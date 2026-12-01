@@ -35,7 +35,7 @@ test('a brief reads the links its writer typed first, then the ones in the docum
   assert.deepEqual(pickLinks('no links here', []).links, []);
 });
 
-test('web settings: a blank field keeps what is saved, keys and the MCP link are only ever shown masked', () => {
+test('web settings keep blank fields and mask keys and the MCP link in config responses', () => {
   const saved = mergeWeb({ tavilyKey: ' tvly-abcdefgh1234 ', tavilyMcp: 'https://mcp.tavily.com/mcp/?tavilyApiKey=tvly-abcdefgh1234', firecrawlKey: 'fc-12345678abcd', search: 'firecrawl', read: 'nonsense' });
   assert.deepEqual(saved, { tavilyKey: 'tvly-abcdefgh1234', tavilyMcp: 'https://mcp.tavily.com/mcp/?tavilyApiKey=tvly-abcdefgh1234', firecrawlKey: 'fc-12345678abcd', search: 'firecrawl', read: 'firecrawl' });
   assert.deepEqual(mergeWeb({ tavilyKey: '', read: 'tavily' }, saved), { ...saved, read: 'tavily' });
@@ -259,6 +259,11 @@ test('the web through the API: settings, a test, links read for a script and a c
   assert.deepEqual((await ann.call('GET', '/api/web/config')).body, { search: true, read: true }); // a member learns what can be done, nothing else
   const admin = (await boss.call('GET', '/api/web/config')).body;
   assert.equal(admin.tavily.mcpPreview, `${stand.origin}/mcp/?tavilyApiKey=tvl••••good`);
+  for (const [field, value] of Object.entries({ tavilyKey: 'tvly-good', tavilyMcp: mcpLink, firecrawlKey: 'fc-good' })) {
+    const response = await boss.call('POST', '/api/settings/reveal-key', { field });
+    assert.deepEqual(response, { status: 200, body: { value } });
+  }
+  assert.equal((await ann.call('POST', '/api/settings/reveal-key', { field: 'firecrawlKey' })).status, 403);
 
   // ---------- Trying the settings ----------
   r = await boss.call('POST', '/api/web/test', { try: 'https://example.com/try-me' });

@@ -42,7 +42,7 @@ test('accounts, access rules, gateways, scripts, media, usage and activity', asy
   const dir = await mkdtemp(path.join(os.tmpdir(), 'scripter-'));
   const file = path.join(dir, 'gateway.json');
   // Start from an older single-gateway file to cover the upgrade path.
-  await writeFile(file, JSON.stringify({ provider: 'deepseek', baseUrl: 'https://api.deepseek.com/v1', apiKey: 'sk-legacy-0000001', model: 'deepseek-chat' }));
+  await writeFile(file, JSON.stringify({ provider: 'deepseek', baseUrl: 'https://api.deepseek.com/v1', apiKey: 'sk-legacy-0000001', model: 'deepseek-chat', image: { apiKey: '' } }));
   const env = { ...process.env, PORT: String(PORT), GATEWAY_CONFIG_FILE: file, DATA_DIR: dir, DATABASE_URL: PG, POSTGRES_URL: '', LLM_PROVIDER: '', API_KEY: '', LLM_API_KEY: '', ADMIN_EMAIL: ADMIN.email, ADMIN_PASSWORD: ADMIN.password, ALLOW_SIGNUP: '' };
   const child = spawn(process.execPath, ['server.mjs'], { env, stdio: ['ignore', 'pipe', 'inherit'] });
   t.after(async () => {
@@ -54,7 +54,7 @@ test('accounts, access rules, gateways, scripts, media, usage and activity', asy
   // ---------- Signed out ----------
   const anon = client();
   assert.deepEqual((await anon.call('GET', '/api/auth/me')).body, { user: null, signupOpen: true });
-  for (const [method, url] of [['GET', '/api/meta'], ['GET', '/api/history'], ['GET', '/api/gateway/config'], ['POST', '/api/generate'], ['GET', '/api/usage']]) {
+  for (const [method, url] of [['GET', '/api/meta'], ['GET', '/api/history'], ['GET', '/api/gateway/config'], ['POST', '/api/settings/reveal-key'], ['POST', '/api/generate'], ['GET', '/api/usage']]) {
     assert.equal((await anon.call(method, url, method === 'POST' ? {} : undefined)).status, 401, url);
   }
   assert.equal((await anon.raw('GET', '/api/meta', undefined, { origin: 'https://evil.example' })).status, 403); // cross-site calls are refused
@@ -80,17 +80,35 @@ test('accounts, access rules, gateways, scripts, media, usage and activity', asy
   assert.deepEqual([r.body.profiles[0].name, r.body.profiles[0].hasKey, r.body.activeId], ['DeepSeek', true, 'default']);
 
   // Save a second gateway without making it the default.
-  r = await admin.call('PUT', '/api/gateway/config', { name: 'Local', provider: 'ollama', baseUrl: 'http://localhost:11434/v1', model: 'qwen3', models: ['qwen3', 'llama3'] });
+  r = await admin.call('PUT', '/api/gateway/config', { name: 'Local', provider: 'ollama', baseUrl: 'http://localhost:11434/v1', model: 'qwen3', models: ['qwen3', 'llama3'], image: { apiKey: 'test-image-1234' }, video: { apiKey: 'test-video-5678' } });
   assert.equal(r.status, 200);
   const id = r.body.savedId;
   assert.deepEqual([r.body.profiles.length, r.body.activeId], [2, 'default']);
   assert.deepEqual(r.body.profiles[1].models, ['qwen3', 'llama3']);
+  assert.ok(!JSON.stringify(r.body).includes('test-image-1234') && !JSON.stringify(r.body).includes('test-video-5678'));
+
+  // An explicit admin request reads one key from the selected gateway, including an inactive gateway.
+  const reveal = '/api/settings/reveal-key';
+  for (const [profileId, field, value] of [
+    ['default', 'apiKey', 'sk-legacy-0000001'], ['default', 'imageKey', ''],
+    [id, 'apiKey', ''], [id, 'imageKey', 'test-image-1234'], [id, 'videoKey', 'test-video-5678'],
+  ]) {
+    const res = await admin.raw('POST', reveal, { id: profileId, field }, { origin: base, 'sec-fetch-site': 'same-origin' });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await res.json(), { value });
+  }
+  assert.equal((await admin.call('POST', reveal, { field: 'apiKey' })).status, 400);
+  assert.equal((await admin.call('POST', reveal, { id: 'missing', field: 'apiKey' })).status, 404);
+  assert.equal((await admin.call('POST', reveal, { id, field: 'pricing' })).status, 400);
+  assert.equal((await admin.raw('POST', reveal, { id, field: 'apiKey' }, { origin: 'https://other.example' })).status, 403);
+  assert.equal((await admin.raw('POST', reveal, { id, field: 'apiKey' }, { 'sec-fetch-site': 'same-site' })).status, 403);
 
   // Edit it: rename, keep the rest.
   r = await admin.call('PUT', '/api/gateway/config', { id, name: 'Local box', provider: 'ollama', baseUrl: 'http://localhost:11434/v1', model: 'qwen3' });
   assert.deepEqual([r.body.profiles[1].name, r.body.profiles[1].models], ['Local box', ['qwen3', 'llama3']]);
 
-  // Invalid settings are not saved; keys never come back and stay with their own gateway.
+  // The save response masks the keys, and each gateway keeps its own key.
   assert.equal((await admin.call('PUT', '/api/gateway/config', { provider: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o' })).status, 400);
   assert.ok(!JSON.stringify(r.body).includes('legacy'));
   if (!PG) {
@@ -111,6 +129,7 @@ test('accounts, access rules, gateways, scripts, media, usage and activity', asy
   r = await ann.call('GET', '/api/gateway/config');
   assert.deepEqual([r.body.profiles.length, r.body.activeId, r.body.profiles[0].models], [1, 'default', ['deepseek-chat']]);
   assert.deepEqual(Object.keys(r.body.profiles[0]).sort(), ['hasKey', 'id', 'image', 'model', 'models', 'name', 'provider', 'video']);
+  assert.equal((await ann.call('POST', reveal, { id, field: 'imageKey' })).status, 403);
   for (const [method, url] of [['PUT', '/api/gateway/config'], ['POST', '/api/gateway/select'], ['POST', '/api/gateway/delete'], ['POST', '/api/gateway/test'], ['POST', '/api/gateway/models'], ['GET', '/api/admin/users'], ['POST', '/api/admin/users/update']]) {
     assert.equal((await ann.call(method, url, method === 'GET' ? undefined : {})).status, 403, url);
   }

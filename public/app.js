@@ -3,7 +3,7 @@
 import { t, lang, applyI18n, explain, pickedLang, browserLanguages, matchLanguage } from './i18n.js';
 import { icon, hydrateIcons } from './icons.js';
 import { showAuth, wireAccount, fmt, money } from './account.js';
-import { wireTheme, wireLang, enhancePasswords } from './shell.js';
+import { wireTheme, wireLang, enhancePasswords, wireSecretActions } from './shell.js';
 import { countSpoken, countsCharacters, fitDuration, splitNarration, spokenText, MIN_DURATION, MAX_DURATION } from './narration.js';
 import { styleBlock, compatibleStyles, voiceBlock, voiceClash, CLASH_REASON } from './compat.js';
 import { autosizeAll, fit as fitBox, refit } from './autosize.js';
@@ -2437,6 +2437,21 @@ const activeGw = () => state.gateway.profiles.find((p) => p.id === state.gateway
 // Settings dialog state: the saved gateway being edited (null = a new one) and its model list.
 const ui = { editId: null, drafts: new Map(), presetFields: new Set(), available: [], enabled: new Set(), prices: new Map(), priceSource: '', priceGroups: [] };
 const editing = () => state.gateway.profiles.find((p) => p.id === ui.editId) || null;
+const resetKeyControls = new Map();
+function hideGatewayKeys() {
+  for (const reset of resetKeyControls.values()) reset();
+}
+
+/** Use the same saved credential for the masked preview and for an explicit show or copy. */
+function savedKeyTarget(field) {
+  const g = editing();
+  if (field === 'apiKey') {
+    return g?.hasKey && g.provider === $('provider').value && g.baseUrl === $('baseUrl').value.trim() ? g : null;
+  }
+  const kind = field === 'imageKey' ? 'image' : 'video';
+  const media = g?.[kind];
+  return media?.hasKey && media.baseUrl === $(`${kind}BaseUrl`).value.trim() ? media : null;
+}
 
 /** Top-bar chip and the "Written by" picker in the brief. */
 function renderGateway() {
@@ -2558,7 +2573,7 @@ function syncSettingsFields() {
   for (const id of ['baseUrl', 'apiKey', 'model', 'listModels']) $(id).disabled = mock;
   $('model').placeholder = t(preset.modelHint || 'model name');
   const g = editing();
-  const stored = Boolean(g?.hasKey) && g.provider === preset.id && g.baseUrl === $('baseUrl').value.trim();
+  const stored = savedKeyTarget('apiKey');
   $('apiKey').placeholder = stored ? t('Saved: {key}', { key: g.keyPreview }) : preset.needsKey ? t('Paste your key') : t('Optional');
   $('keyHint').textContent = mock
     ? t('Demo mode returns placeholder text so you can try the interface. Pick a provider to write real scripts.')
@@ -2568,6 +2583,7 @@ function syncSettingsFields() {
         ? t('Changing the provider or base URL clears the saved key, so a key is never sent to a different service.')
         : '';
   syncMediaFields();
+  hideGatewayKeys();
 }
 
 /** Keep edits in this dialog, including a separate draft for New gateway. */
@@ -2720,15 +2736,13 @@ function sameServer(a, b) {
 
 /** Key placeholders and the one-line summary for the "Images and videos" section. */
 function syncMediaFields() {
-  const g = editing();
   const on = [];
   for (const kind of ['image', 'video']) {
-    const saved = g?.[kind];
+    const saved = savedKeyTarget(`${kind}Key`);
     const address = $(`${kind}BaseUrl`).value.trim();
-    const stored = Boolean(saved?.hasKey) && saved.baseUrl === address;
     // The key of the gateway is only lent to the gateway's own server (mediaTarget): another one needs its own.
     const own = !address || sameServer(address, $('baseUrl').value.trim());
-    $(`${kind}Key`).placeholder = stored ? t('Saved: {key}', { key: saved.keyPreview }) : own ? t("Blank uses the gateway's key") : t('Enter the key for this address: the key of the gateway is only sent to its own address');
+    $(`${kind}Key`).placeholder = saved ? t('Saved: {key}', { key: saved.keyPreview }) : own ? t("Blank uses the gateway's key") : t('Enter the key for this address: the key of the gateway is only sent to its own address');
     if ($(`${kind}Model`).value.trim()) on.push(`${t(kind)}: ${$(`${kind}Model`).value.trim()}`);
   }
   $('mediaSummary').textContent = on.length ? `· ${on.join(' · ')}` : `· ${t('not set')}`;
@@ -2834,11 +2848,23 @@ function showTest(text, kind = '', meta = '') {
 }
 
 function openSettings() {
+  if (state.user.role !== 'admin') return toast(t('Chosen by your administrator'));
   editProfile(state.gateway.activeId);
   $('settings').showModal();
 }
 
 function wireSettings() {
+  if (state.user.role === 'admin') {
+    for (const [field, label] of Object.entries({ apiKey: 'Gateway API key', imageKey: 'Image API key', videoKey: 'Video API key' })) {
+      resetKeyControls.set(field, wireSecretActions($(field), {
+        label: t(label),
+        hasSaved: () => Boolean(savedKeyTarget(field)),
+        getSaved: async () => (await api('/api/settings/reveal-key', { method: 'POST', body: { field, id: ui.editId } })).value,
+        onError: (err) => setSettingsStatus(err.message, 'bad'),
+      }));
+    }
+    $('settingsTabs').querySelector('[data-tab="web"]').addEventListener('click', hideGatewayKeys);
+  }
   $('provider').append(...state.meta.providers.map((p) => h('option', { value: p.id }, t(p.label))));
   $('provider').addEventListener('change', changeProvider);
   for (const id of ['profileName', 'baseUrl', 'model']) {
@@ -2849,15 +2875,17 @@ function wireSettings() {
   $('modelFilter').addEventListener('input', renderModelList);
   $('mediaSettings').addEventListener('input', syncMediaFields);
   for (const kind of ['image', 'video']) {
+    $(`${kind}BaseUrl`).addEventListener('input', () => resetKeyControls.get(`${kind}Key`)?.());
     $(`${kind}List`).addEventListener('click', () => listMediaModels(kind));
     $(`${kind}Model`).addEventListener('input', () => renderMediaModels(kind));
   }
   $('openSettings').addEventListener('click', openSettings);
-  $('gatewayChip').addEventListener('click', () => (state.user.role === 'admin' ? openSettings() : toast(t('Chosen by your administrator'))));
+  $('gatewayChip').addEventListener('click', openSettings);
   $('cancelSettings').addEventListener('click', () => $('settings').close());
   $('settings').addEventListener('close', () => {
     ui.drafts.clear();
     for (const id of ['apiKey', 'imageKey', 'videoKey']) $(id).value = '';
+    hideGatewayKeys();
   });
   $('newProfile').addEventListener('click', () => switchProfile(null));
   $('llm').addEventListener('change', (e) => chooseLlm(e.target.value));
@@ -3028,7 +3056,7 @@ async function boot() {
   buildForm();
   library.load();
   wireSettings();
-  wireWebSettings({ dialog: $('settings'), tabs: $('settingsTabs'), panel: $('webSettings') }); // the Web search tab: Tavily and Firecrawl
+  if (state.user.role === 'admin') wireWebSettings({ dialog: $('settings'), tabs: $('settingsTabs'), panel: $('webSettings') });
   wireBriefWeb({ links: $('webLinks'), search: $('webSearch'), hint: $('webHint') });
   renderGateway();
   wireTheme($('themeToggle'));

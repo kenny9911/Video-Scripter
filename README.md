@@ -392,7 +392,7 @@ An administrator opens **LLM settings → Web search** and adds one or more of:
 
 One of them is enough. **Search with** and **Read links with** say which service is asked first for each job (Tavily searches and Firecrawl reads, unless you change it); the other, when it is set up, is asked when the first fails. With both a Tavily key and a Tavily MCP link, the key is used first. **Try it** runs a search or reads a link with the values in the form, saved or not, and shows what came back and from which service.
 
-Keys are stored on the server and shown masked; the MCP link carries a key, so it is masked the same way. Members see only whether the web is available. Without any service the two switches in the brief are off, and a brief with links says they were not read.
+Administrators can view or copy an individual saved key or MCP link in **LLM settings → Web search**. Members see only whether the web is available. Without any service the two switches in the brief are off, and a brief with links says they were not read.
 
 ## Images and video
 
@@ -589,7 +589,7 @@ When a scene has several images, each file name gains a number, and its role whe
 - **Passwords are never stored.** Only a salted scrypt hash is kept. Five wrong passwords lock an account for 15 minutes.
 - **Sessions** are random tokens in an `HttpOnly`, `SameSite=Lax` cookie (`Secure` on HTTPS); the server stores only their SHA-256.
 - **Each user's work is their own.** Scripts, media, usage and activity are scoped to the signed-in user.
-- **Keys stay on the server.** Each API key is stored with its own gateway. Administrators see a masked preview; members see nothing.
+- **API key access.** In **LLM settings**, administrators see masked previews and can use the eye or copy button beside a key to view or copy its full value. Only administrators have access to saved keys.
 - **Keys cannot leak to another service.** Changing a gateway's provider or base URL clears its saved key.
 - **Out of version control.** `data/` is git-ignored. Never put `ADMIN_PASSWORD` or API keys in the repository; set them as environment variables.
 
@@ -782,6 +782,7 @@ Image and video generation use the OpenAI-compatible media endpoints.
 | `POST` | `/api/auth/password` | `{ current, password }` Change your own password |
 | `GET` | `/api/meta` | Platforms, frameworks and their groups, refinements, speaking pace and provider presets |
 | `GET` | `/api/gateway/config` | Every saved gateway (keys masked) and the one in use |
+| `POST` | `/api/settings/reveal-key` | Administrators can retrieve one gateway, image, or video key by gateway ID and field, or a web-search credential by field |
 | `PUT` | `/api/gateway/config` | Administrators: create a gateway, or update the one with the given `id`. `activate: true` makes it the default |
 | `POST` | `/api/gateway/select` | `{ id, model? }` Choose the gateway and model the signed-in user writes with |
 | `POST` | `/api/gateway/delete` | `{ id }` Delete a gateway |

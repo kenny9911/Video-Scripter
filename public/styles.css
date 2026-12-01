@@ -173,7 +173,7 @@ details.fold[open] > summary::after { transform: rotate(225deg); margin-top: 4px
 /* ---------- Forms ---------- */
 
 .field { display: flex; flex-direction: column; gap: 6px; border: 0; padding: 0; margin: 0; min-width: 0; flex: 1; }
-.field > span, .field > legend { font-size: 13px; font-weight: 600; color: var(--ink); padding: 0; }
+.field > span, .field > legend, .field > label[for] { font-size: 13px; font-weight: 600; color: var(--ink); padding: 0; }
 .field em { font-style: normal; font-weight: 450; color: var(--muted); margin-left: 4px; }
 .field.narrow { flex: 0 0 116px; }
 .row { display: flex; gap: 12px; }
@@ -737,6 +737,12 @@ select.compact { width: auto; min-height: 36px; padding-top: 4px; padding-bottom
 .pw-toggle { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); }
 .pw-toggle:hover { background: var(--panel-2); color: var(--ink); }
 .pw-toggle[aria-pressed='true'] { color: var(--accent-text); }
+
+.secret-field { display: grid; gap: 4px; flex: 1; min-width: 0; }
+.secret-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; }
+.secret-row .icon-btn[aria-pressed='true'] { color: var(--accent-text); }
+.secret-preview { padding: 8px; background: var(--panel-2); border-radius: var(--r-sm); font-weight: 400; overflow-wrap: anywhere; user-select: all; }
+.secret-field .hint:empty { display: none; }
 
 /* ---------- The look picked from the topic, the on-screen host and the cast of a script ---------- */
 

@@ -9,16 +9,15 @@
 // `search` and `read` say which service is asked first for each job ('tavily' or 'firecrawl'); the other
 // one, when it is set up, is asked when the first fails. Until something is saved the environment is read
 // (TAVILY_API_KEY, TAVILY_MCP_URL, FIRECRAWL_API_KEY).
-// Keys never leave the server: the page only ever receives a masked preview. An MCP link carries a key in
-// its address, so it is treated as one.
+// Settings responses mask keys and the MCP link. An administrator can request one full value explicitly.
 
 import { db } from '../db.mjs';
 
 export const WEB_SERVICES = ['tavily', 'firecrawl'];
 const BLANK = { tavilyKey: '', tavilyMcp: '', firecrawlKey: '', search: 'tavily', read: 'firecrawl' };
-const SECRETS = ['tavilyKey', 'tavilyMcp', 'firecrawlKey'];
+export const WEB_SECRET_FIELDS = ['tavilyKey', 'tavilyMcp', 'firecrawlKey'];
 const service = (v, fallback) => (WEB_SERVICES.includes(v) ? v : fallback);
-const clean = (config) => ({ ...BLANK, ...Object.fromEntries(SECRETS.map((k) => [k, String(config?.[k] || '').trim()])), search: service(config?.search, BLANK.search), read: service(config?.read, BLANK.read) });
+const clean = (config) => ({ ...BLANK, ...Object.fromEntries(WEB_SECRET_FIELDS.map((k) => [k, String(config?.[k] || '').trim()])), search: service(config?.search, BLANK.search), read: service(config?.read, BLANK.read) });
 
 function envWeb(env = process.env) {
   return clean({ tavilyKey: env.TAVILY_API_KEY, tavilyMcp: env.TAVILY_MCP_URL, firecrawlKey: env.FIRECRAWL_API_KEY, search: env.WEB_SEARCH_WITH, read: env.WEB_READ_WITH });
@@ -43,7 +42,7 @@ export function mergeWeb(patch = {}, current) {
   const cur = clean(current);
   const gone = new Set(Array.isArray(patch.clear) ? patch.clear : []);
   const next = { ...cur, search: service(patch.search, cur.search), read: service(patch.read, cur.read) };
-  for (const k of SECRETS) {
+  for (const k of WEB_SECRET_FIELDS) {
     const typed = typeof patch[k] === 'string' ? patch[k].trim().slice(0, 600) : '';
     next[k] = typed || (gone.has(k) ? '' : cur[k]);
   }

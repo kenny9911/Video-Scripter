@@ -18,7 +18,7 @@ Video Scripter is a web app. It runs on the user's own machine or on a host such
 - Model providers: 10 presets (OpenAI, Anthropic Claude, DeepSeek, 通义千问 Qwen, 豆包 Doubao, Moonshot Kimi, 智谱 GLM, Google Gemini, OpenRouter, Ollama) plus any OpenAI-compatible or Anthropic-compatible endpoint.
 - Export: one .zip per script with the script in Markdown and JSON, the voiceover text, and every generated image and clip, named by scene and timecode.
 - Teams: accounts with member and administrator roles, usage recorded per script, per model and per user, and an activity log.
-- Privacy: API keys stay on the server. A brief and its reference material are sent only to the model provider the user picked.
+- Privacy: Only administrators can view or copy saved API keys in LLM settings. A brief and its reference material are sent only to the model provider the user picked.
 - Interface languages: English and Simplified Chinese.
 
 ## How it works
