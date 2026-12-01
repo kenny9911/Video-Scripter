@@ -2435,7 +2435,7 @@ const presetOf = (id) => state.meta.providers.find((p) => p.id === id);
 const activeGw = () => state.gateway.profiles.find((p) => p.id === state.gateway.activeId) || state.gateway.profiles[0];
 
 // Settings dialog state: the saved gateway being edited (null = a new one) and its model list.
-const ui = { editId: null, provider: null, available: [], enabled: new Set(), prices: new Map(), priceSource: '', priceGroups: [] };
+const ui = { editId: null, drafts: new Map(), presetFields: new Set(), available: [], enabled: new Set(), prices: new Map(), priceSource: '', priceGroups: [] };
 const editing = () => state.gateway.profiles.find((p) => p.id === ui.editId) || null;
 
 /** Top-bar chip and the "Written by" picker in the brief. */
@@ -2478,7 +2478,7 @@ function renderProfileList() {
     ...state.gateway.profiles.map((p) =>
       h(
         'button',
-        { class: 'gw-item', type: 'button', 'aria-current': String(p.id === ui.editId), onclick: () => editProfile(p.id) },
+        { class: 'gw-item', type: 'button', 'aria-current': String(p.id === ui.editId), onclick: () => switchProfile(p.id) },
         h('span', { class: 'gw-name' }, p.name),
         h('span', { class: 'gw-sub' }, [t(presetOf(p.provider).label), p.model].filter(Boolean).join(' · ')),
         p.id === state.gateway.activeId && h('span', { class: 'gw-badge' }, t('In use')),
@@ -2512,7 +2512,9 @@ function renderModelList() {
           if (ids.includes(def)) ui.enabled.add(def); // the previous default stays in the picker
           ui.enabled.add(id);
           $('model').value = id;
+          ui.presetFields.delete('model');
           renderModelList();
+          renderPrices();
         };
         return h(
           'div',
@@ -2525,20 +2527,33 @@ function renderModelList() {
   list.scrollTop = scroll;
 }
 
-function syncSettingsFields(fromPreset) {
+function changeProvider() {
+  const preset = presetOf($('provider').value);
+  // An image or video key with no separate URL also uses the main address.
+  const saved = editing();
+  const keyAtAddress = $('apiKey').value || ['image', 'video'].some((kind) => {
+    if ($(`${kind}BaseUrl`).value.trim()) return false;
+    return $(`${kind}Key`).value || (saved?.[kind].hasKey && !saved[kind].baseUrl);
+  });
+  if (ui.presetFields.has('baseUrl') && preset.baseUrl && !($('baseUrl').value && keyAtAddress)) {
+    $('baseUrl').value = preset.baseUrl;
+  }
+  if (ui.presetFields.has('model')) {
+    if ($('model').value === 'demo' && ui.enabled.size === 1 && ui.enabled.has('demo')) {
+      ui.enabled.delete('demo');
+      ui.available = ui.available.filter((id) => id !== 'demo');
+    }
+    if (preset.model || $('model').value === 'demo') $('model').value = preset.model;
+  }
+  if (ui.presetFields.has('profileName')) $('profileName').value = preset.label;
+  syncSettingsFields();
+  renderModelList();
+  renderPrices();
+}
+
+function syncSettingsFields() {
   const preset = presetOf($('provider').value);
   const mock = preset.protocol === 'mock';
-  if (fromPreset) {
-    // A name that was just the old provider's label follows the provider.
-    if ($('profileName').value.trim() === presetOf(ui.provider)?.label) $('profileName').value = '';
-    $('baseUrl').value = preset.baseUrl;
-    $('model').value = preset.model;
-    $('apiKey').value = '';
-    ui.available = [];
-    ui.enabled = new Set();
-    renderModelList();
-  }
-  ui.provider = preset.id;
   $('profileName').placeholder = preset.label;
   for (const id of ['baseUrl', 'apiKey', 'model', 'listModels']) $(id).disabled = mock;
   $('model').placeholder = t(preset.modelHint || 'model name');
@@ -2552,48 +2567,73 @@ function syncSettingsFields(fromPreset) {
       : g?.hasKey
         ? t('Changing the provider or base URL clears the saved key, so a key is never sent to a different service.')
         : '';
+  syncMediaFields();
 }
 
-/** Load a saved gateway into the form, or a blank one when id is null. */
+/** Keep edits in this dialog, including a separate draft for New gateway. */
+function switchProfile(id) {
+  if (id === ui.editId) return;
+  const current = {
+    ...settingsPayload(),
+    activate: !$('useGateway').disabled && $('useGateway').checked,
+    available: [...ui.available],
+    filter: $('modelFilter').value,
+    presetFields: [...ui.presetFields],
+  };
+  ui.drafts.set(ui.editId, current);
+  const startNew = id === null && !ui.drafts.has(null);
+  if (startNew) ui.drafts.set(null, { ...current, activate: true });
+  editProfile(id);
+  if (startNew && current.provider === 'mock') {
+    $('provider').value = state.meta.providers.find((p) => p.protocol !== 'mock').id;
+    changeProvider();
+  }
+}
+
 function editProfile(id) {
-  const p = state.gateway.profiles.find((x) => x.id === id) || null;
-  const preset = p ? presetOf(p.provider) : state.meta.providers.find((x) => x.protocol !== 'mock');
-  const inUse = Boolean(p) && p.id === state.gateway.activeId;
-  ui.editId = p ? p.id : null;
-  ui.provider = preset.id;
-  ui.enabled = new Set(p ? p.models : []);
-  ui.available = p ? [...p.models] : [];
-  $('gwFormTitle').textContent = p ? t('Edit “{name}”', { name: p.name }) : t('New gateway');
-  $('profileName').value = p ? p.name : '';
-  $('provider').value = preset.id;
-  $('baseUrl').value = p ? p.baseUrl : preset.baseUrl;
-  $('model').value = p ? p.model : preset.model;
-  $('apiKey').value = '';
-  $('modelFilter').value = '';
-  $('useGateway').checked = !p || inUse;
+  ui.editId = id;
+  const saved = editing();
+  const p = ui.drafts.get(id) ?? saved;
+  const preset = presetOf(p.provider);
+  const inUse = id === state.gateway.activeId;
+  ui.presetFields = new Set(p.presetFields);
+  if (!p.presetFields) {
+    if (!p.baseUrl) ui.presetFields.add('baseUrl');
+    if (!p.model || (preset.protocol === 'mock' && p.model === preset.model)) ui.presetFields.add('model');
+    if (preset.protocol === 'mock' && p.name === preset.label) ui.presetFields.add('profileName');
+  }
+  ui.enabled = new Set(p.models);
+  ui.available = [...(p.available ?? p.models)];
+  $('gwFormTitle').textContent = saved ? t('Edit “{name}”', { name: saved.name }) : t('New gateway');
+  $('profileName').value = p.name;
+  $('provider').value = p.provider;
+  $('baseUrl').value = p.baseUrl;
+  $('model').value = p.model;
+  $('apiKey').value = p.apiKey ?? '';
+  $('modelFilter').value = p.filter ?? '';
+  $('useGateway').checked = inUse || Boolean(p.activate);
   $('useGateway').disabled = inUse;
-  $('deleteProfile').hidden = !p || state.gateway.profiles.length < 2;
+  $('deleteProfile').hidden = !saved || state.gateway.profiles.length < 2;
   for (const kind of ['image', 'video']) {
-    const m = p ? p[kind] : { baseUrl: '', model: '', size: '' };
+    const m = p[kind];
     $(`${kind}BaseUrl`).value = m.baseUrl;
     $(`${kind}Model`).value = m.model;
     $(`${kind}Size`).value = m.size;
-    $(`${kind}Key`).value = '';
+    $(`${kind}Key`).value = m.apiKey ?? '';
     $(`${kind}ListNote`).textContent = '';
     renderMediaModels(kind, null);
   }
   $('mediaSettings').open = false;
-  ui.prices = new Map(Object.entries(p?.pricing?.models || {}).map(([model, row]) => [model, { ...row }]));
-  ui.priceSource = p?.pricing?.source || '';
+  ui.prices = new Map(Object.entries(p.pricing?.models || {}).map(([model, row]) => [model, { ...row }]));
+  ui.priceSource = p.pricing?.source || '';
   ui.priceGroups = [];
-  $('priceCurrency').value = p?.pricing?.currency || 'USD';
+  $('priceCurrency').value = p.pricing?.currency || 'USD';
   $('priceGroup').hidden = true;
   $('priceNote').textContent = ui.priceSource ? t('Prices from {source}.', { source: ui.priceSource }) : '';
   $('pricing').open = false;
   setSettingsStatus('');
   showTest('');
-  syncSettingsFields(false);
-  syncMediaFields();
+  syncSettingsFields();
   renderProfileList();
   renderModelList();
   renderPrices();
@@ -2748,22 +2788,23 @@ async function listMediaModels(kind) {
 }
 
 const mediaPayload = (kind) => ({
-  baseUrl: $(`${kind}BaseUrl`).value.trim(),
-  apiKey: $(`${kind}Key`).value.trim(),
-  model: $(`${kind}Model`).value.trim(),
-  size: $(`${kind}Size`).value.trim(),
+  baseUrl: $(`${kind}BaseUrl`).value,
+  apiKey: $(`${kind}Key`).value,
+  model: $(`${kind}Model`).value,
+  size: $(`${kind}Size`).value,
 });
 
+// Keep the text as entered for draft switching. The server trims it when merging a request.
 function settingsPayload() {
   return {
     image: mediaPayload('image'),
     video: mediaPayload('video'),
     id: ui.editId || undefined,
-    name: $('profileName').value.trim(),
+    name: $('profileName').value,
     provider: $('provider').value,
-    baseUrl: $('baseUrl').value.trim(),
-    apiKey: $('apiKey').value.trim(),
-    model: $('model').value.trim(),
+    baseUrl: $('baseUrl').value,
+    apiKey: $('apiKey').value,
+    model: $('model').value,
     models: [...ui.enabled],
     pricing: pricingPayload(),
     activate: $('useGateway').checked,
@@ -2799,8 +2840,11 @@ function openSettings() {
 
 function wireSettings() {
   $('provider').append(...state.meta.providers.map((p) => h('option', { value: p.id }, t(p.label))));
-  $('provider').addEventListener('change', () => syncSettingsFields(true));
-  $('baseUrl').addEventListener('input', () => syncSettingsFields(false));
+  $('provider').addEventListener('change', changeProvider);
+  for (const id of ['profileName', 'baseUrl', 'model']) {
+    $(id).addEventListener('input', () => ui.presetFields.delete(id));
+  }
+  $('baseUrl').addEventListener('input', syncSettingsFields);
   $('model').addEventListener('input', renderModelList);
   $('modelFilter').addEventListener('input', renderModelList);
   $('mediaSettings').addEventListener('input', syncMediaFields);
@@ -2811,7 +2855,11 @@ function wireSettings() {
   $('openSettings').addEventListener('click', openSettings);
   $('gatewayChip').addEventListener('click', () => (state.user.role === 'admin' ? openSettings() : toast(t('Chosen by your administrator'))));
   $('cancelSettings').addEventListener('click', () => $('settings').close());
-  $('newProfile').addEventListener('click', () => editProfile(null));
+  $('settings').addEventListener('close', () => {
+    ui.drafts.clear();
+    for (const id of ['apiKey', 'imageKey', 'videoKey']) $(id).value = '';
+  });
+  $('newProfile').addEventListener('click', () => switchProfile(null));
   $('llm').addEventListener('change', (e) => chooseLlm(e.target.value));
 
   $('testGateway').addEventListener('click', async () => {
@@ -2890,26 +2938,34 @@ function wireSettings() {
   $('deleteProfile').addEventListener('click', async () => {
     const p = editing();
     if (!p || !confirm(t('Delete the saved gateway “{name}”? Its API key is removed from this machine.', { name: p.name }))) return;
+    $('settingsForm').inert = true;
     try {
       state.gateway = await api('/api/gateway/delete', { method: 'POST', body: { id: p.id } });
+      ui.drafts.delete(p.id);
       renderGateway();
       editProfile(state.gateway.activeId);
       toast(t('Gateway deleted'));
     } catch (err) {
       setSettingsStatus(err.message, 'bad');
+    } finally {
+      $('settingsForm').inert = false;
     }
   });
 
   $('settingsForm').addEventListener('submit', async (e) => {
     e.preventDefault();
+    $('settingsForm').inert = true;
     try {
       const { savedId, ...store } = await api('/api/gateway/config', { method: 'PUT', body: settingsPayload() });
+      ui.drafts.delete(ui.editId);
       state.gateway = store;
       renderGateway();
       editProfile(savedId);
       setSettingsStatus(savedId === store.activeId ? t('Saved. Everyone now writes with this gateway.') : t('Saved.'), 'ok');
     } catch (err) {
       setSettingsStatus(err.message, 'bad');
+    } finally {
+      $('settingsForm').inert = false;
     }
   });
 }
