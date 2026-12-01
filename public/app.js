@@ -2529,8 +2529,13 @@ function renderModelList() {
 
 function changeProvider() {
   const preset = presetOf($('provider').value);
-  // Only untouched suggestions follow the preset. Keep a typed key at the address shown beside it.
-  if (ui.presetFields.has('baseUrl') && preset.baseUrl && !($('baseUrl').value && $('apiKey').value)) {
+  // An image or video key with no separate URL also uses the main address.
+  const saved = editing();
+  const keyAtAddress = $('apiKey').value || ['image', 'video'].some((kind) => {
+    if ($(`${kind}BaseUrl`).value.trim()) return false;
+    return $(`${kind}Key`).value || (saved?.[kind].hasKey && !saved[kind].baseUrl);
+  });
+  if (ui.presetFields.has('baseUrl') && preset.baseUrl && !($('baseUrl').value && keyAtAddress)) {
     $('baseUrl').value = preset.baseUrl;
   }
   if (ui.presetFields.has('model')) {
